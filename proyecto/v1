@@ -1,0 +1,209 @@
+import customtkinter as ctk
+import cv2
+from PIL import Image
+from ultralytics import YOLO
+import os
+
+# Configuración de apariencia global
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("blue")
+
+class LoginFrame(ctk.CTkFrame):
+    def __init__(self, master, login_callback):
+        super().__init__(master)
+        self.login_callback = login_callback
+
+        # Configuración del grid para centrar el contenido
+        self.grid_rowconfigure((0, 5), weight=1)
+        self.grid_columnconfigure((0, 2), weight=1)
+    
+        # Título / Logo
+        self.lbl_title = ctk.CTkLabel(self, text="IA CONTROL", font=ctk.CTkFont(size=28, weight="bold"))
+        self.lbl_title.grid(row=1, column=1, pady=(0, 30))
+
+        # Campos de texto
+        self.entry_user = ctk.CTkEntry(self, placeholder_text="Usuario", width=250, height=40)
+        self.entry_user.grid(row=2, column=1, pady=10)
+
+        self.entry_password = ctk.CTkEntry(self, placeholder_text="Contraseña", show="*", width=250, height=40)
+        self.entry_password.grid(row=3, column=1, pady=10)
+
+        # Mensaje de error (oculto por defecto)
+        self.lbl_error = ctk.CTkLabel(self, text="", text_color="red")
+        self.lbl_error.grid(row=4, column=1)
+
+        # Botón de Login
+        self.btn_login = ctk.CTkButton(self, text="Iniciar Sesión", width=250, height=40, command=self.check_login)
+        self.btn_login.grid(row=5, column=1, pady=(20, 0))
+
+    def check_login(self):
+        user = self.entry_user.get()
+        password = self.entry_password.get()
+
+        # --- LÓGICA DE VALIDACIÓN DE CREDENCIALES ---
+        # Aquí puedes conectar a una base de datos. Por ahora usamos credenciales quemadas:
+        if user == "admin" and password == "1234":
+            self.lbl_error.configure(text="") # Limpiar error
+            self.entry_password.delete(0, 'end') # Limpiar campos por seguridad
+            self.login_callback() # Llama a la función para cambiar de pantalla
+        else:
+            self.lbl_error.configure(text="Usuario o contraseña incorrectos")
+
+
+class MainAppFrame(ctk.CTkFrame):
+    def __init__(self, master, logout_callback):
+        super().__init__(master)
+        self.logout_callback = logout_callback
+
+        # --- Cargar Modelo ---
+        # Mantenemos tu ruta original
+        self.model_path = r"C:\Users\angel\Desktop\proyecto Integrador\best.pt"
+        
+        try:
+            self.model = YOLO(self.model_path)
+            self.model_loaded = True
+        except Exception as e:
+            print(f"Error cargando el modelo: {e}")
+            self.model_loaded = False
+
+        # Variables de control
+        self.running = False
+        self.cap = None
+
+        # Layout del frame principal
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # --- Sidebar ---
+        self.sidebar = ctk.CTkFrame(self, width=200, corner_radius=0)
+        self.sidebar.grid(row=0, column=0, sticky="nsew")
+        self.sidebar.grid_rowconfigure(4, weight=1) # Empuja el botón de logout hacia abajo
+
+        self.logo_label = ctk.CTkLabel(self.sidebar, text="IA CONTROL\nWorkspace", font=ctk.CTkFont(size=20, weight="bold"))
+        self.logo_label.grid(row=0, column=0, pady=20, padx=20)
+
+        self.btn_start = ctk.CTkButton(self.sidebar, text="Encender Cámara", command=self.toggle_camera)
+        self.btn_start.grid(row=1, column=0, pady=10, padx=20)
+
+        self.btn_stop = ctk.CTkButton(self.sidebar, text="Detener", command=self.stop_camera, state="disabled")
+        self.btn_stop.grid(row=2, column=0, pady=10, padx=20)
+
+        # Botón para cerrar sesión
+        self.btn_logout = ctk.CTkButton(self.sidebar, text="Cerrar Sesión", fg_color="#b82121", hover_color="#8f1818", command=self.logout)
+        self.btn_logout.grid(row=3, column=0, pady=40, padx=20)
+
+        self.info_label = ctk.CTkLabel(self.sidebar, text="Estado: Offline", text_color="gray")
+        self.info_label.grid(row=5, column=0, pady=20)
+
+        # --- Contenedor de Video ---
+        self.video_container = ctk.CTkFrame(self, fg_color="black")
+        self.video_container.grid(row=0, column=1, padx=20, pady=20, sticky="nsew")
+
+        if not self.model_loaded:
+            self.video_label = ctk.CTkLabel(self.video_container, text="⚠️ Error: No se encontró el modelo best.pt", text_color="red")
+        else:
+            self.video_label = ctk.CTkLabel(self.video_container, text="Cámara Apagada")
+            
+        self.video_label.pack(expand=True, fill="both")
+
+    def toggle_camera(self):
+        if not self.model_loaded:
+            return
+
+        if not self.running:
+            self.cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+            if self.cap.isOpened():
+                self.running = True
+                self.btn_start.configure(state="disabled")
+                self.btn_stop.configure(state="normal")
+                self.info_label.configure(text="Estado: EN VIVO", text_color="#28a745") # Verde
+                self.update_frame()
+            else:
+                self.info_label.configure(text="Error de Cámara", text_color="red")
+
+    def update_frame(self):
+        if self.running and self.cap.isOpened():
+            ret, frame = self.cap.read()
+            if ret:
+                # --- IA optimizada ---
+                results = self.model(frame, imgsz=640, conf=0.5, verbose=False)
+                frame_out = results[0].plot()
+
+                # Convertir imagen para CustomTkinter
+                img = cv2.cvtColor(frame_out, cv2.COLOR_BGR2RGB)
+                img = Image.fromarray(img)
+
+                # Ajustar el tamaño a la vista
+                imgtk = ctk.CTkImage(light_image=img, dark_image=img, size=(800, 550))
+
+                self.video_label.configure(image=imgtk, text="")
+                self.video_label.image = imgtk
+
+            # Llamada recursiva para el siguiente frame
+            self.after(15, self.update_frame)
+
+    def stop_camera(self):
+        self.running = False
+        if self.cap:
+            self.cap.release()
+
+        if self.model_loaded:
+            self.video_label.configure(image=None, text="Cámara Apagada")
+            self.video_label.image = None # Limpiar memoria de la imagen
+            
+        self.btn_start.configure(state="normal")
+        self.btn_stop.configure(state="disabled")
+        self.info_label.configure(text="Estado: Offline", text_color="gray")
+
+    def logout(self):
+        self.stop_camera() # Asegurarse de apagar la cámara antes de salir
+        self.logout_callback()
+
+
+class Application(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+
+        self.title("Sistema de Visión Artificial")
+        
+        # Iniciar en modo Login
+        self.geometry("400x550")
+        self.resizable(False, False)
+
+        # Instanciar los frames
+        self.login_frame = LoginFrame(self, self.show_main_app)
+        self.main_app_frame = None # Se crea solo cuando se inicia sesión con éxito
+
+        # Mostrar el login
+        self.login_frame.pack(fill="both", expand=True)
+
+    def show_main_app(self):
+        # Ocultar login
+        self.login_frame.pack_forget()
+        
+        # Ajustar ventana para la app principal
+        self.geometry("1100x650")
+        self.resizable(True, True)
+        self.minsize(900, 600)
+
+        # Cargar y mostrar la aplicación principal
+        self.main_app_frame = MainAppFrame(self, self.logout)
+        self.main_app_frame.pack(fill="both", expand=True)
+
+    def logout(self):
+        # Destruir el frame de la app principal para liberar memoria y reiniciar estado
+        if self.main_app_frame:
+            self.main_app_frame.destroy()
+            self.main_app_frame = None
+            
+        # Volver al tamaño de Login
+        self.geometry("400x550")
+        self.resizable(False, False)
+        
+        # Mostrar el login de nuevo
+        self.login_frame.pack(fill="both", expand=True)
+
+
+if __name__ == "__main__":
+    app = Application()
+    app.mainloop()
